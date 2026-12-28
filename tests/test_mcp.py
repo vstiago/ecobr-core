@@ -1,0 +1,128 @@
+"""Testes dos helpers MCP opcionais e do import guard sem ``ecobr-core[mcp]``."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import sys
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_PARAMS
+from pydantic import ValidationError
+
+from ecobr_core.mcp import (
+    READ_ONLY_ANNOTATIONS,
+    ensure_zero_pii_prompt_arg,
+    ensure_zero_pii_tool_arg,
+    format_validation_error,
+    run_stdio_server,
+    sanitize_error_text,
+    scrub_host_paths,
+    to_safe_tool_error,
+)
+from ecobr_core.zero_pii import AGRO_PII_PACK, BASE_ZERO_PII_POLICY, StrictZeroPIIModel
+
+
+def test_read_only_annotations_and_path_scrubbing() -> None:
+    assert READ_ONLY_ANNOTATIONS.read_only_hint is True
+    assert READ_ONLY_ANNOTATIONS.destructive_hint is False
+    assert READ_ONLY_ANNOTATIONS.idempotent_hint is True
+    assert READ_ONLY_ANNOTATIONS.open_world_hint is False
+
+    scrubbed = scrub_host_paths("Erro ao abrir /home/alice/dados.sqlite e C:\\Users\\alice\\x.db")
+    assert "/home/alice" not in scrubbed
+    assert "C:\\Users\\alice" not in scrubbed
+    assert "<caminho-omitido>" in scrubbed
+
+
+def test_sanitize_and_validation_error_never_echo_pii() -> None:
+    raw_cpf = "123.456.789-01"
+    msg = sanitize_error_text(f"Falha com {raw_cpf} em /tmp/foo/bar.txt")
+    assert raw_cpf not in msg
+    assert "Zero-PII" in msg
+
+    agro_policy = BASE_ZERO_PII_POLICY.merge(AGRO_PII_PACK)
+    raw_car = "MT-5107909-1234567890ABCDEF1234567890ABCDEF"
+    assert raw_car not in sanitize_error_text(f"recibo {raw_car}", policy=agro_policy)
+
+    class _Sample(StrictZeroPIIModel):
+        nota: str = ""
+
+    with pytest.raises(ValidationError) as exc_info:
+        _Sample.model_validate({"nota": raw_cpf, "campo_extra": "x"})
+    formatted = format_validation_error(exc_info.value)
+    assert raw_cpf not in formatted
+    assert "campo_extra" not in formatted
+    assert "extra_forbidden" not in formatted
+    assert "Zero-PII" in formatted
+
+
+def test_to_safe_tool_error_and_arg_guards() -> None:
+    raw_email = "pessoa@exemplo.com.br"
+    err_key = to_safe_tool_error(KeyError(raw_email))
+    assert isinstance(err_key, ToolError)
+    assert raw_email not in str(err_key)
+
+    err_os = to_safe_tool_error(OSError("/var/secret/path/file.db missing"))
+    assert "/var/secret" not in str(err_os)
+
+    err_tool = to_safe_tool_error(ToolError(f"bad {raw_email}"))
+    assert raw_email not in str(err_tool)
+
+    err_generic = to_safe_tool_error(RuntimeError("/opt/internal/secret.bin falhou"))
+    assert "/opt/internal" not in str(err_generic)
+
+    ensure_zero_pii_tool_arg("consulta", "consulta limpa")
+    with pytest.raises(ToolError) as exc_tool:
+        ensure_zero_pii_tool_arg("consulta", raw_email)
+    assert raw_email not in str(exc_tool.value)
+
+    ensure_zero_pii_prompt_arg("tema", "tema limpo")
+    with pytest.raises(MCPError) as exc_prompt:
+        ensure_zero_pii_prompt_arg("tema", raw_email)
+    assert exc_prompt.value.error.code == INVALID_PARAMS
+    assert raw_email not in str(exc_prompt.value)
+
+
+def test_run_stdio_server_calls_server_run() -> None:
+    calls: list[str] = []
+
+    class _FakeServer:
+        def run(self, *, transport: str) -> None:
+            calls.append(transport)
+
+    run_stdio_server(_FakeServer(), log_level=logging.ERROR)  # type: ignore[arg-type]
+    assert calls == ["stdio"]
+
+
+def test_core_imports_cleanly_and_mcp_raises_helpful_error_when_missing() -> None:
+    code = """
+import sys
+sys.modules["mcp"] = None
+sys.modules["mcp.server"] = None
+sys.modules["mcp.server.mcpserver"] = None
+sys.modules["mcp.server.mcpserver.exceptions"] = None
+sys.modules["mcp.shared"] = None
+sys.modules["mcp.shared.exceptions"] = None
+sys.modules["mcp.types"] = None
+
+import ecobr_core
+assert "ecobr_core.mcp" not in sys.modules
+
+try:
+    import ecobr_core.mcp  # noqa: F401
+except ImportError as exc:
+    assert "ecobr-core[mcp]" in str(exc), str(exc)
+    print("OK")
+else:
+    raise AssertionError("Expected ImportError")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert proc.stdout.strip() == "OK"
