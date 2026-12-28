@@ -1,0 +1,166 @@
+[meta]
+referencia = "2026-12"
+descricao = "Alíquotas modais internas de ICMS e FECP por UF (2026)."
+fonte = "Leis estaduais de ICMS vigentes em 2026 (AL elevada para 20,5% em 01/04/2026; RJ 20% modal + 2% FECP)."
+
+[ufs.AC]
+nome = "Acre"
+aliquota_modal_pct = "19.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.AL]
+nome = "Alagoas"
+aliquota_modal_pct = "20.5"
+fecp_pct = "0.0"
+observacao = "Alíquota modal elevada de 19% para 20,5% em 01/04/2026."
+
+[ufs.AM]
+nome = "Amazonas"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.AP]
+nome = "Amapá"
+aliquota_modal_pct = "18.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.BA]
+nome = "Bahia"
+aliquota_modal_pct = "20.5"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.CE]
+nome = "Ceará"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.DF]
+nome = "Distrito Federal"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.ES]
+nome = "Espírito Santo"
+aliquota_modal_pct = "17.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.GO]
+nome = "Goiás"
+aliquota_modal_pct = "19.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.MA]
+nome = "Maranhão"
+aliquota_modal_pct = "23.0"
+fecp_pct = "0.0"
+observacao = "Alíquota modal de 23% vigente desde 23/02/2025."
+
+[ufs.MG]
+nome = "Minas Gerais"
+aliquota_modal_pct = "18.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.MS]
+nome = "Mato Grosso do Sul"
+aliquota_modal_pct = "17.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026 (monitorar eventual alteração legislativa em 2027)."
+
+[ufs.MT]
+nome = "Mato Grosso"
+aliquota_modal_pct = "17.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PA]
+nome = "Pará"
+aliquota_modal_pct = "19.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PB]
+nome = "Paraíba"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PE]
+nome = "Pernambuco"
+aliquota_modal_pct = "20.5"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PI]
+nome = "Piauí"
+aliquota_modal_pct = "22.5"
+fecp_pct = "0.0"
+observacao = "Alíquota modal de 22,5% vigente desde 01/04/2025."
+
+[ufs.PR]
+nome = "Paraná"
+aliquota_modal_pct = "19.5"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RJ]
+nome = "Rio de Janeiro"
+aliquota_modal_pct = "20.0"
+fecp_pct = "2.0"
+observacao = "20% modal + 2% FECP (LC estadual nº 210/2023)."
+
+[ufs.RN]
+nome = "Rio Grande do Norte"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RO]
+nome = "Rondônia"
+aliquota_modal_pct = "19.5"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RR]
+nome = "Roraima"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RS]
+nome = "Rio Grande do Sul"
+aliquota_modal_pct = "17.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SC]
+nome = "Santa Catarina"
+aliquota_modal_pct = "17.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SE]
+nome = "Sergipe"
+aliquota_modal_pct = "19.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SP]
+nome = "São Paulo"
+aliquota_modal_pct = "18.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.TO]
+nome = "Tocantins"
+aliquota_modal_pct = "20.0"
+fecp_pct = "0.0"
+observacao = "Alíquota interna modal 2026."

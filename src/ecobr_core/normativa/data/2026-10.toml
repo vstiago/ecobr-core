@@ -1,0 +1,81 @@
+[meta]
+version = "2026-10"
+effective_from = "2026-10-01"
+provisional = false
+description = "Parâmetros federais compartilhados vigentes a partir de 01/10/2026 (com reajuste do Bolsa Família pelo Decreto nº 13.120/2026)."
+legal_sources = [
+  "Decreto nº 12.797/2025 (Salário Mínimo 2026: R$ 1.621,00)",
+  "EC nº 103/2019 e Portaria Interministerial MPS/MF nº 13/2026 (INSS/RGPS 2026)",
+  "Lei nº 15.191/2025 e Lei nº 15.270/2025 (IRPF mensal/anual 2026)",
+  "Lei nº 14.601/2023, Decreto nº 13.120/2026 e Portaria MDS nº 1.191/2026 (CadÚnico / Bolsa Família pós-out/2026)",
+]
+
+[salario_minimo]
+valor = "1621.00"
+diario = "54.04"
+horario = "7.37"
+provisional = false
+legal_basis = "Decreto nº 12.797, de 23 de dezembro de 2025"
+
+[inss]
+piso = "1621.00"
+teto = "8475.55"
+teto_baixa_renda_auxilio_reclusao = "1980.38"
+pontos_mulher = 93
+pontos_homem = 103
+idade_progressiva_mulher_meses = 714
+idade_progressiva_homem_meses = 774
+provisional = false
+faixas = [
+  { limite = "1621.00", aliquota = "0.075" },
+  { limite = "2902.84", aliquota = "0.09" },
+  { limite = "4354.27", aliquota = "0.12" },
+  { limite = "8475.55", aliquota = "0.14" },
+]
+legal_basis = "EC nº 103/2019; Portaria Interministerial MPS/MF nº 13/2026"
+
+[irpf]
+deducao_mensal_dependente = "189.59"
+desconto_simplificado_mensal = "607.20"
+reducao_mensal_isencao_limite = "5000.00"
+reducao_mensal_isencao_max = "312.89"
+reducao_mensal_transicao_limite = "7350.00"
+reducao_mensal_transicao_constante = "978.62"
+reducao_mensal_transicao_fator = "0.133145"
+deducao_anual_dependente = "2275.08"
+desconto_simplificado_anual_pct = "0.20"
+desconto_simplificado_anual_max = "17640.00"
+reducao_anual_isencao_limite = "60000.00"
+reducao_anual_isencao_max = "2694.15"
+reducao_anual_transicao_limite = "88200.00"
+reducao_anual_transicao_constante = "8429.73"
+reducao_anual_transicao_fator = "0.095575"
+faixas_mensais = [
+  { limite = "2428.80", aliquota = "0.000", deducao = "0.00" },
+  { limite = "2826.65", aliquota = "0.075", deducao = "182.16" },
+  { limite = "3751.05", aliquota = "0.150", deducao = "394.16" },
+  { limite = "4664.68", aliquota = "0.225", deducao = "675.49" },
+  { limite = "999999999.99", aliquota = "0.275", deducao = "908.73" },
+]
+faixas_anuais = [
+  { limite = "29145.60", aliquota = "0.000", deducao = "0.00" },
+  { limite = "33919.80", aliquota = "0.075", deducao = "2185.92" },
+  { limite = "45012.60", aliquota = "0.150", deducao = "4729.91" },
+  { limite = "55976.16", aliquota = "0.225", deducao = "8105.85" },
+  { limite = "999999999.99", aliquota = "0.275", deducao = "10904.66" },
+]
+legal_basis = "Lei nº 15.191/2025; Lei nº 15.270/2025"
+
+[cadunico_bolsa_familia]
+limite_entrada_per_capita = "218.00"
+brc_por_pessoa = "164.00"
+piso_familiar = "691.00"
+bpi_menor_7_anos = "173.00"
+bvf_7_a_17_gestante_nutriz = "58.00"
+regra_protecao_atual_limite_per_capita = "706.00"
+regra_protecao_atual_meses = 18
+regra_protecao_legada_limite_per_capita = "759.00"
+regra_protecao_legada_meses = 24
+retorno_garantido_meses = 36
+provisional = false
+legal_basis = "Lei nº 14.601/2023; Decreto nº 13.120/2026; Portaria MDS nº 1.191/2026"
