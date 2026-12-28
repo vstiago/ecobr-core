@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Mypy strict type check
+        run: uv run mypy src tests
+
+      - name: Pytest suite
+        run: uv run pytest -v
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Verify lean wheel metadata and bundled data files
+        run: |
+          uv run --no-project python - <<'PY'
+          import glob
+          import re
+          import zipfile
+
+          wheels = glob.glob("dist/*.whl")
+          assert len(wheels) == 1, wheels
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+              meta_files = [n for n in names if n.endswith(".dist-info/METADATA")]
+              assert len(meta_files) == 1, names
+              meta = zf.read(meta_files[0]).decode("utf-8")
+
+          core_deps: list[str] = []
+          mcp_extra_deps: list[str] = []
+          for line in meta.splitlines():
+              if not line.startswith("Requires-Dist:"):
+                  continue
+              spec = line.split(":", 1)[1].strip()
+              pkg_name = re.split(r"[\s\[;<>=!~]", spec, maxsplit=1)[0].lower().replace("_", "-")
+              if ";" in spec and "extra ==" in spec:
+                  assert pkg_name == "mcp", f"Unexpected optional dep: {spec}"
+                  assert re.search(r"extra\s*==\s*['\"]mcp['\"]", spec), f"Wrong extra marker: {spec}"
+                  mcp_extra_deps.append(pkg_name)
+              else:
+                  core_deps.append(pkg_name)
+
+          assert core_deps == ["pydantic"], f"Expected strictly ['pydantic'] runtime deps, got {core_deps}"
+          assert mcp_extra_deps == ["mcp"], f"Expected ['mcp'] extra dep, got {mcp_extra_deps}"
+
+          required_files = {
+              "ecobr_core/py.typed",
+              "ecobr_core/normativa/data/2026-01.toml",
+              "ecobr_core/normativa/data/2026-10.toml",
+              "ecobr_core/normativa/data/2027-01.toml",
+              "ecobr_core/normativa/data/icms_uf.toml",
+          }
+          missing = required_files - names
+          assert not missing, f"Missing files in wheel: {missing}"
+          print("Wheel verified: core_deps=", core_deps, "mcp_extra=", mcp_extra_deps)
+          PY
+
+      - name: Verify isolated import without optional [mcp] extra
+        run: |
+          uv run --no-project --isolated --with dist/*.whl python - <<'PY'
+          import importlib
+
+          for mod in (
+              "ecobr_core",
+              "ecobr_core.money",
+              "ecobr_core.zero_pii",
+              "ecobr_core.citations",
+              "ecobr_core.params",
+              "ecobr_core.normativa",
+              "ecobr_core.snapshots",
+              "ecobr_core.ics",
+          ):
+              importlib.import_module(mod)
+
+          try:
+              importlib.import_module("ecobr_core.mcp")
+          except ImportError as exc:
+              assert "ecobr-core[mcp]" in str(exc), f"Unexpected ImportError message: {exc}"
+              print("Isolated non-[mcp] import verified:", exc)
+          else:
+              raise AssertionError("Expected ImportError when importing ecobr_core.mcp without [mcp]")
+          PY
