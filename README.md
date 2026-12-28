@@ -1,2 +1,30 @@
 # ecobr-core
-Shared Python runtime core for Ecossistema Aberto BR: Decimal money, composable Zero-PII, legal citations, federal normativa, hardened snapshots, RFC 5545 ICS, and optional MCP helpers.
+
+Núcleo Python compartilhado do **Ecossistema Aberto BR** — primitivos determinísticos, Zero-PII, 100% stdlib + `pydantic>=2.10,<3`, com paridade byte-a-byte com o runtime JS de [`ecobr-kit`](https://github.com/vstiago/ecobr-kit).
+
+*Shared deterministic Python runtime package for Brazilian civic-tech engines (`direitos-br`, `mei-br`, `estudante-br`, `saude-br`, `campo-br`, `atlas-risco-br`). Core runtime dependency is strictly `pydantic>=2.10,<3`; MCP helpers live behind the optional `ecobr-core[mcp]` extra.*
+
+## Instalação / Installation
+
+```bash
+pip install ecobr-core            # núcleo enxuto (apenas pydantic>=2.10,<3)
+pip install "ecobr-core[mcp]"     # inclui helpers para mcp>=2.3.0,<3
+```
+
+## Módulos
+
+- `ecobr_core.money` — Aritmética exata `Decimal` (`ROUND_HALF_UP`), rejeição de `float`/`bool`, parsing BR/ISO, centavos inteiros, formatação `R$` e rolagem de dias úteis (fins de semana).
+- `ecobr_core.zero_pii` — Política declarativa `ZeroPIIPolicy` (`BASE_ZERO_PII_POLICY` + packs opt-in `AGRO_PII_PACK`, `SAUDE_PII_PACK`, `EDUCACAO_PII_PACK`, `DIREITOS_PII_PACK`), `make_zero_pii_base`, `StrictZeroPIIModel`, `StrictOutputModel`, `UfBrasil` e `ALL_UFS`.
+- `ecobr_core.citations` — `validate_https_url`, `LegalCitation`, `StatutoryDeadline`, `ActionStep` e `CrossLink`.
+- `ecobr_core.params` — Carregador genérico de tabelas TOML versionadas por data de vigência (`DomainParamsMeta`, `load_toml_versions`, `select_params_for_date`, `select_params_by_version_or_date`, `summarize_versions`).
+- `ecobr_core.normativa` — Tabelas federais compartilhadas (`2026-01`, `2026-10`, `2027-01` com SM Decreto nº 13.219/2026, INSS/RGPS, IRPF Lei nº 15.270/2025, CadÚnico/Bolsa Família) e `icms_uf.toml` (27 UFs).
+- `ecobr_core.snapshots` — I/O seguro (`O_NOFOLLOW`, `atomic_write_*`), SHA-256 (`hmac.compare_digest`), extração limitada de `.gz`/`.zip` (anti zip-slip, symlinks e bombs), HTTPS `urllib` (`no_redirect` / `https_allowlisted_redirects`) e descoberta de assets em GitHub Releases (REST + fallback Atom).
+- `ecobr_core.ics` — Geração `.ics` RFC 5545 (folding UTF-8, `RRULE`, `CATEGORIES`, `VALARM`, CRLF) com paridade byte-a-byte com `ecobr-kit/report-core.js`.
+- `ecobr_core.mcp` *(extra opcional `ecobr-core[mcp]`)* — `READ_ONLY_ANNOTATIONS`, sanitização Zero-PII/paths de erros Pydantic e MCP, guards de argumentos e `run_stdio_server`.
+
+## Garantias de Dependências e SemVer
+
+- **Core:** exclusivamente `pydantic>=2.10,<3` + stdlib Python `>=3.12`. Sem `httpx`, `pillow`, `click`, `mcp`, `duckdb` ou deps de ETL.
+- **`import ecobr_core`:** nunca importa `ecobr_core.mcp` eagerly.
+- **Testes:** 100% offline (sem chamadas de rede em testes unitários).
+- **SemVer:** API pública estável em `0.x` com notas de migração por minor; licença MIT.
