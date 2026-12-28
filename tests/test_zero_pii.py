@@ -158,3 +158,40 @@ def test_models_direitos_pack_and_normalize_key() -> None:
     out = Out()
     with pytest.raises(ValidationError):
         out.ok = False  # type: ignore[misc]
+
+
+def test_email_redos_fast_path_and_bounds() -> None:
+    import time
+
+    for payload in ("a" * 50_000, "a." * 25_000 + "@b", "x" * 25_000 + "@" + "y." * 12_500):
+        t0 = time.perf_counter()
+        assert detect_pii_in_string(payload, BASE_ZERO_PII_POLICY) is None
+        elapsed = time.perf_counter() - t0
+        assert elapsed < 0.1, f"Regex demorou {elapsed:.4f}s para payload de len={len(payload)}"
+    assert detect_pii_in_string("contato@exemplo.com.br", BASE_ZERO_PII_POLICY) is not None
+
+
+def test_mapping_key_pii_is_never_echoed() -> None:
+    raw_cpf = "123.456.789-00"
+    for payload in ({raw_cpf: "ok"}, {raw_cpf: raw_cpf}):
+        with pytest.raises(ValueError) as exc_info:
+            scan_payload_zero_pii(payload)
+        assert raw_cpf not in str(exc_info.value)
+        assert "<chave-omitida>" in str(exc_info.value)
+
+
+def test_acronym_camelcase_extend_flag_and_saude_phone() -> None:
+    agro_policy = BASE_ZERO_PII_POLICY.merge(AGRO_PII_PACK)
+    saude_policy = BASE_ZERO_PII_POLICY.merge(SAUDE_PII_PACK)
+
+    for key in ("CPFUsuario", "NISNumero", "CNPJEmpresa", "CEPOficial"):
+        assert is_prohibited_key(key, BASE_ZERO_PII_POLICY), key
+    assert is_prohibited_key("CARCodigo", agro_policy)
+    assert is_prohibited_key("CNSNumero", saude_policy)
+
+    assert BASE_ZERO_PII_POLICY.extend(match_collapsed_keys=False).match_collapsed_keys is False
+    assert BASE_ZERO_PII_POLICY.extend(match_collapsed_keys=None).match_collapsed_keys is True
+
+    for phone in ("(11) 91234 5678", "11 91234 5678"):
+        assert detect_pii_in_string(phone, BASE_ZERO_PII_POLICY) is None
+        assert detect_pii_in_string(phone, saude_policy) is not None

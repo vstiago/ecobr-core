@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -103,7 +103,9 @@ _FORMATTED_PHONE_RE = re.compile(r"(?<!\d)(?:\+55\s*)?\(?\d{2}\)?\s*9?\d{4}-\d{4
 _UUID_PIX_RE = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b"
 )
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}"
+)
 
 # --- Detectores específicos de domínio (opt-in) ---
 _FORMATTED_CAR_RE = re.compile(
@@ -158,7 +160,14 @@ _UTM_COORD_RE = re.compile(
 )
 _CNS_RE = re.compile(r"\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b")
 _CID_RE = re.compile(r"\bCID[-_\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b", re.IGNORECASE)
+_SAUDE_PHONE_RE = re.compile(r"\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]{0,3}9?\d{4}[-\s]?\d{4}\b")
 _ENEM_12_DIGITS_RE = re.compile(r"\b2\d{11}\b")
+
+
+def _has_email(value: str) -> bool:
+    if "@" not in value:
+        return False
+    return _EMAIL_RE.search(value) is not None
 
 
 def _has_compact_alnum_cnpj(value: str) -> bool:
@@ -225,7 +234,7 @@ def _detect_base_pii(value: str) -> str | None:
         return "Sequência de 11 dígitos (possível CPF/NIS/telefone) detectada no texto."
     if _UUID_PIX_RE.search(value):
         return "Possível chave aleatória Pix (UUID) detectada no texto."
-    if _EMAIL_RE.search(value):
+    if _has_email(value):
         return "Possível endereço de e-mail detectado no texto."
     return None
 
@@ -259,6 +268,8 @@ def _detect_saude_pii(value: str) -> str | None:
         return "Possível CNS (15 dígitos) detectado no texto."
     if _CID_RE.search(value):
         return "Possível código CID detectado no texto."
+    if _SAUDE_PHONE_RE.search(value):
+        return "Possível telefone/celular detectado no texto."
     return None
 
 
@@ -352,7 +363,7 @@ class ZeroPIIPolicy:
         match_collapsed_keys: bool | None = None,
     ) -> ZeroPIIPolicy:
         """Cria nova política estendendo campos pontuais sem mutar a política base."""
-        return self.merge(
+        merged = self.merge(
             ZeroPIIPolicy(
                 prohibited_keys=prohibited_keys,
                 prohibited_key_tokens=prohibited_key_tokens,
@@ -371,6 +382,9 @@ class ZeroPIIPolicy:
                 ),
             )
         )
+        if match_collapsed_keys is not None:
+            merged = replace(merged, match_collapsed_keys=match_collapsed_keys)
+        return merged
 
 
 BASE_ZERO_PII_POLICY = ZeroPIIPolicy(
@@ -879,7 +893,8 @@ DIREITOS_PII_PACK = ZeroPIIPolicy(
 def normalize_key(key: object) -> str:
     """Normaliza chave removendo acentos, separando camelCase e convertendo para snake_case."""
     raw = unicodedata.normalize("NFKD", str(key)).encode("ascii", "ignore").decode("ascii")
-    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", raw)
+    acronym_split = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", raw)
+    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", acronym_split)
     return re.sub(r"[^a-zA-Z0-9]+", "_", camel_split).strip("_").lower()
 
 
@@ -920,6 +935,17 @@ def detect_pii_in_string(value: str, policy: ZeroPIIPolicy = BASE_ZERO_PII_POLIC
     return None
 
 
+def _safe_key_label(raw_key: object, policy: ZeroPIIPolicy) -> str:
+    key_str = str(raw_key)
+    if (
+        len(key_str) > 64
+        or detect_pii_in_string(key_str, policy=policy) is not None
+        or is_prohibited_key(raw_key, policy=policy)
+    ):
+        return "<chave-omitida>"
+    return key_str
+
+
 def _scan_value(
     value: Any,
     policy: ZeroPIIPolicy,
@@ -944,19 +970,26 @@ def _scan_value(
         return
     if isinstance(value, Mapping):
         for raw_key, item in value.items():
+            key_reason = detect_pii_in_string(str(raw_key), policy=policy)
+            if key_reason is not None:
+                raise ValueError(
+                    "Chave de mapeamento rejeitada pela política Zero-PII "
+                    f"('<chave-omitida>'): {key_reason}"
+                )
             normalized_key = normalize_key(raw_key)
-            item_path = f"{path}.{raw_key}"
+            safe_label = _safe_key_label(raw_key, policy)
+            item_path = f"{path}.{safe_label}"
             if normalized_key in policy.allowed_boolean_keys:
                 if not isinstance(item, bool):
                     raise ValueError(
-                        f"Campo booleano rejeitado pela política Zero-PII: '{raw_key}' "
+                        f"Campo booleano rejeitado pela política Zero-PII: '{safe_label}' "
                         "aceita exclusivamente True ou False (nunca número ou código)."
                     )
                 continue
             if normalized_key in policy.allowed_optional_boolean_keys:
                 if item is not None and not isinstance(item, bool):
                     raise ValueError(
-                        f"Campo booleano rejeitado pela política Zero-PII: '{raw_key}' "
+                        f"Campo booleano rejeitado pela política Zero-PII: '{safe_label}' "
                         "aceita exclusivamente True, False ou None."
                     )
                 continue
@@ -968,14 +1001,14 @@ def _scan_value(
                     or not (min_v <= item <= max_v)
                 ):
                     raise ValueError(
-                        f"Campo inteiro rejeitado pela política Zero-PII: '{raw_key}' "
+                        f"Campo inteiro rejeitado pela política Zero-PII: '{safe_label}' "
                         f"aceita exclusivamente inteiro entre {min_v} e {max_v} "
                         "(nunca booleano ou número de documento)."
                     )
                 continue
             if is_prohibited_key(raw_key, policy=policy):
                 raise ValueError(
-                    f"Campo identificador rejeitado pela política Zero-PII: '{raw_key}'. "
+                    f"Campo identificador rejeitado pela política Zero-PII: '{safe_label}'. "
                     f"{policy.key_error_hint}"
                 )
             # allowed_keys ignora apenas a rejeição do nome da chave; o valor é sempre varrido.
