@@ -56,7 +56,13 @@ def format_validation_error(
     """Formata erros Pydantic sem expor ``input_value`` nem URLs de documentação."""
     parts: list[str] = []
     for err in exc.errors(include_input=False, include_url=False):
-        loc = ".".join(str(item) for item in err.get("loc", ()))
+        loc_parts = [
+            "<chave-omitida>"
+            if detect_pii_in_string(str(item), policy=policy) is not None
+            else scrub_host_paths(str(item))
+            for item in err.get("loc", ())
+        ]
+        loc = ".".join(loc_parts)
         err_type = str(err.get("type", ""))
         if err_type == "extra_forbidden":
             parts.append("Campo extra não permitido (política Zero-PII / extra='forbid').")

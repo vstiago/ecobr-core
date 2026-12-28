@@ -10,7 +10,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_PARAMS
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ecobr_core.mcp import (
     READ_ONLY_ANNOTATIONS,
@@ -57,6 +57,26 @@ def test_sanitize_and_validation_error_never_echo_pii() -> None:
     assert "campo_extra" not in formatted
     assert "extra_forbidden" not in formatted
     assert "Zero-PII" in formatted
+
+    class _MappingModel(StrictZeroPIIModel):
+        dados: dict[str, int]
+
+    with pytest.raises(ValidationError) as map_exc:
+        _MappingModel.model_validate({"dados": {raw_cpf: "nao_int"}})
+    map_formatted = format_validation_error(map_exc.value)
+    assert raw_cpf not in map_formatted
+    assert "<chave-omitida>" in map_formatted
+
+    class _RawMap(BaseModel):
+        dados: dict[str, int]
+
+    with pytest.raises(ValidationError) as raw_map_exc:
+        _RawMap.model_validate({"dados": {raw_cpf: "not-an-int", "/home/alice/secret": "bad"}})
+    raw_map_formatted = format_validation_error(raw_map_exc.value)
+    assert raw_cpf not in raw_map_formatted
+    assert "/home/alice" not in raw_map_formatted
+    assert "<chave-omitida>" in raw_map_formatted
+    assert "<caminho-omitido>" in raw_map_formatted
 
 
 def test_to_safe_tool_error_and_arg_guards() -> None:
