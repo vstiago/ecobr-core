@@ -365,3 +365,116 @@ def test_github_release_discovery_rest_and_atom_fallback(monkeypatch: pytest.Mon
     )
     assert tag2 == "data-v2"
     assert assets2["manifest.json"].endswith("/data-v2/manifest.json")
+
+
+def test_extract_gzip_directory_does_not_leak_fd(tmp_path: Path) -> None:
+    sub_dir = tmp_path / "not_a_file"
+    sub_dir.mkdir()
+    fd_dir = Path("/proc/self/fd")
+    before = len(list(fd_dir.iterdir())) if fd_dir.exists() else None
+    with pytest.raises(ValueError, match="arquivo regular"):
+        extract_gzip_file_bounded(sub_dir, tmp_path / "out.bin", max_bytes=1024)
+    if before is not None:
+        after = len(list(fd_dir.iterdir()))
+        assert after <= before
+
+
+def test_extract_zip_internal_symlink_and_flatten_collision(tmp_path: Path) -> None:
+    # (a) Symlink file inside dest_dir pointing to sibling victim file inside dest_dir
+    dest_a = tmp_path / "dest_sym_file"
+    dest_a.mkdir()
+    victim = dest_a / "victim.txt"
+    victim.write_text("KEEP", encoding="utf-8")
+    (dest_a / "evil.txt").symlink_to(victim)
+
+    zip_a = tmp_path / "sym_overwrite.zip"
+    with zipfile.ZipFile(zip_a, "w") as zf:
+        zf.writestr("evil.txt", "OVERWRITTEN")
+    with pytest.raises(ValueError, match="Symlink"):
+        extract_zip_safe(zip_a, dest_a)
+    assert victim.read_text(encoding="utf-8") == "KEEP"
+
+    # (b) Symlinked intermediate parent directory inside dest_dir
+    real_dir = tmp_path / "real_dir"
+    real_dir.mkdir()
+    dest_b = tmp_path / "dest_sym_dir"
+    dest_b.mkdir()
+    (dest_b / "sub").symlink_to(real_dir)
+
+    zip_b = tmp_path / "dir_overwrite.zip"
+    with zipfile.ZipFile(zip_b, "w") as zf:
+        zf.writestr("sub/file.txt", "OVERWRITTEN")
+    with pytest.raises(ValueError, match="Symlink"):
+        extract_zip_safe(zip_b, dest_b)
+    assert not (real_dir / "file.txt").exists()
+
+    # (c) Duplicate basename collision with flatten=True
+    dest_c = tmp_path / "dest_flatten"
+    zip_c = tmp_path / "collision.zip"
+    with zipfile.ZipFile(zip_c, "w") as zf:
+        zf.writestr("a/same.txt", "first")
+        zf.writestr("b/same.txt", "second")
+    with pytest.raises(ValueError, match="Colisão"):
+        extract_zip_safe(zip_c, dest_c, flatten=True)
+    assert list(dest_c.iterdir()) == []
+
+
+def test_cross_origin_redirect_strips_sensitive_headers() -> None:
+    opener = build_allowlisted_https_redirect_opener(
+        allowed_hosts=("api.github.com", "objects.githubusercontent.com"),
+        max_redirects=3,
+    )
+    handler = next(
+        h
+        for h in opener.handlers  # type: ignore[attr-defined]
+        if hasattr(h, "redirect_request")
+    )
+    req = urllib.request.Request(
+        "https://api.github.com/repos/a/b/releases/assets/1",
+        headers={
+            "Authorization": "Bearer secret",
+            "Proxy-Authorization": "Basic proxy",
+            "Cookie": "sid=abc",
+            "Accept": "application/octet-stream",
+        },
+        unverifiable=False,
+    )
+    req.add_unredirected_header("Authorization", "Bearer unred")
+    req.add_unredirected_header("Proxy-Authorization", "Basic unred")
+    req.add_unredirected_header("Cookie", "sid=unred")
+
+    cross = handler.redirect_request(
+        req,
+        None,
+        302,
+        "Found",
+        {},
+        "https://objects.githubusercontent.com/blob/1",
+    )
+    assert cross is not None
+    for mapping in (cross.headers, cross.unredirected_hdrs):
+        lower_keys = {k.lower() for k in mapping}
+        assert "authorization" not in lower_keys
+        assert "proxy-authorization" not in lower_keys
+        assert "cookie" not in lower_keys
+    assert cross.headers.get("Accept") == "application/octet-stream"
+
+    # Same-origin redirect preserves headers
+    same_origin = handler.redirect_request(
+        req,
+        None,
+        302,
+        "Found",
+        {},
+        "https://api.github.com/repos/a/b/releases/assets/2",
+    )
+    assert same_origin is not None
+    assert {k.lower() for k in same_origin.headers} >= {
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+    }
+    # Ensure _strip_sensitive_headers clears unredirected_hdrs even if populated post-super()
+    snapshots._strip_sensitive_headers(req)
+    assert req.headers == {"Accept": "application/octet-stream"}
+    assert req.unredirected_hdrs == {}

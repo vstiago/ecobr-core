@@ -269,13 +269,16 @@ def extract_gzip_file_bounded(archive_path: Path, dest_path: Path, *, max_bytes:
         prefix=f".{dest_path.name}.", suffix=".tmp", dir=dest_path.parent
     )
     tmp_path = Path(tmp_name)
+    in_owned = False
     out_closed = False
     written = 0
     try:
         st = os.fstat(in_fd)
         if not stat.S_ISREG(st.st_mode):
             raise ValueError(f"Origem gzip não é arquivo regular: '{archive_path}'.")
-        with os.fdopen(in_fd, "rb") as raw_in, gzip.GzipFile(fileobj=raw_in, mode="rb") as gz_in:
+        raw_in = os.fdopen(in_fd, "rb")
+        in_owned = True
+        with raw_in, gzip.GzipFile(fileobj=raw_in, mode="rb") as gz_in:
             while True:
                 chunk = gz_in.read(_READ_CHUNK_BYTES)
                 if not chunk:
@@ -295,6 +298,8 @@ def extract_gzip_file_bounded(archive_path: Path, dest_path: Path, *, max_bytes:
             raise ValueError(f"Symlink recusado como destino gzip: '{dest_path}'.")
         os.replace(tmp_path, dest_path)
     except Exception:
+        if not in_owned:
+            os.close(in_fd)
         if not out_closed:
             os.close(out_fd)
         tmp_path.unlink(missing_ok=True)
@@ -326,6 +331,7 @@ def extract_zip_safe(
     root = dest_dir.resolve()
     stage_dir = Path(tempfile.mkdtemp(prefix=".ecobr_zip_", dir=root))
     extracted_rels: list[Path] = []
+    seen_targets: set[str] = set()
     total_written = 0
     file_count = 0
 
@@ -363,6 +369,10 @@ def extract_zip_safe(
                     )
 
                 rel_target = Path(base_name) if flatten else Path(*pure.parts)
+                target_key = rel_target.as_posix().lower()
+                if target_key in seen_targets:
+                    raise ValueError(f"Colisão de nome de arquivo ao extrair zip: {raw_name!r}.")
+                seen_targets.add(target_key)
                 staged_target = (stage_dir / rel_target).resolve()
                 if not staged_target.is_relative_to(stage_dir.resolve()):
                     raise ValueError(f"Entrada zip escapa do destino: {raw_name!r}.")
@@ -392,14 +402,18 @@ def extract_zip_safe(
         final_paths: list[Path] = []
         for rel in extracted_rels:
             src_fp = stage_dir / rel
-            dst_fp = (root / rel).resolve()
-            if not dst_fp.is_relative_to(root):
+            raw_dst = root / rel
+            cur = root
+            for part in rel.parts:
+                cur = cur / part
+                if cur.is_symlink():
+                    raise ValueError(f"Symlink recusado no destino final: '{cur}'.")
+            resolved_dst = raw_dst.resolve(strict=False)
+            if not resolved_dst.is_relative_to(root):
                 raise ValueError(f"Destino final escapa de '{root}': {rel!r}.")
-            if dst_fp.is_symlink():
-                raise ValueError(f"Symlink recusado no destino final: '{dst_fp}'.")
-            dst_fp.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(src_fp, dst_fp)
-            final_paths.append(dst_fp)
+            raw_dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src_fp, raw_dst)
+            final_paths.append(raw_dst)
         return final_paths
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)
@@ -530,7 +544,31 @@ class _AllowlistedHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
                 headers,
                 fp,
             )
-        return super().redirect_request(req, fp, code, msg, headers, safe_target)
+        new_req = super().redirect_request(req, fp, code, msg, headers, safe_target)
+        if new_req is not None and _url_origin(req.full_url) != _url_origin(safe_target):
+            _strip_sensitive_headers(new_req)
+        return new_req
+
+
+_SENSITIVE_REDIRECT_HEADERS: frozenset[str] = frozenset(
+    {"authorization", "proxy-authorization", "cookie"}
+)
+
+
+def _url_origin(url: str) -> tuple[str, str, int]:
+    parsed = urllib.parse.urlsplit(url)
+    return (
+        parsed.scheme.lower(),
+        (parsed.hostname or "").lower().rstrip("."),
+        parsed.port or 443,
+    )
+
+
+def _strip_sensitive_headers(req: urllib.request.Request) -> None:
+    for mapping in (req.headers, req.unredirected_hdrs):
+        to_remove = [k for k in mapping if k.lower() in _SENSITIVE_REDIRECT_HEADERS]
+        for key in to_remove:
+            del mapping[key]
 
 
 def build_no_redirect_opener() -> urllib.request.OpenerDirector:
