@@ -53,3 +53,10 @@ gh release create data-municipios-2026.12 \
 ## Consumo via `ecobr_core.snapshots`
 
 Os ETLs de `campo-br`, `atlas-risco-br`, `saude-br` e `estudante-br` podem descobrir e baixar a release mais recente com `discover_github_release_assets("vstiago/ecobr-core", None, tag_prefix="data-municipios-", filenames=[...])` e validar `br-municipios-YYYY.json.gz` com `read_regular_file_nofollow`, `verify_bytes_sha256` e `decompress_gzip_bytes_bounded` antes da leitura JSON.
+
+## Releases Publicadas
+
+| Tag | Municípios | Artefatos | SHA-256 (`br-municipios-YYYY.json.gz`) | Publicação |
+| --- | ---: | --- | --- | --- |
+| [`data-municipios-2026.12`](https://github.com/vstiago/ecobr-core/releases/tag/data-municipios-2026.12) | 5.571 | `br-municipios-2026.json.gz` (76.859 bytes), `br-municipios-2026-manifest.json` (434 bytes), `SHA256SUMS` | `650773de217b1f663e832cb46080793b2de5dd09df5ec2fb32416635f37cbbe7` | `.github/workflows/data-release-municipios.yml` (`--latest=false`) |
+
