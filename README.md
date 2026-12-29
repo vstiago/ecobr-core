@@ -39,3 +39,8 @@ pip install "ecobr-core[mcp]"     # inclui helpers para mcp>=2.3.0,<3
   - Limite negativo de leitura/descompressão/download em `ecobr_core.snapshots`: levanta `ValueError("max_bytes deve ser não negativo.")`.
   - Versão normativa inexistente em `ecobr_core.params.select_params_by_version_or_date`: levanta `ValueError` com prefixo `"Versão normativa inválida"`.
 - **URLs em `citations.validate_https_url`:** paridade com `snapshots.assert_safe_https_url` — exige `https://`, rejeita credenciais, caracteres de controle, barras invertidas, portas diferentes de `443` e endereços IP literais (IPv4/IPv6).
+
+## Releases de Dados
+
+- Veja [docs/data-releases.md](docs/data-releases.md) para a convenção de ativos compartilhados `data-municipios-YYYY.MM` (gerados por `scripts/build_municipios_asset.py` e publicados apenas em GitHub Releases, nunca na wheel PyPI).
+
