@@ -92,16 +92,22 @@ def _normalize_signed_zero(value: Decimal) -> Decimal:
 def quantize_brl(value: DecimalInput) -> Decimal:
     """Arredonda um valor monetário em reais para 2 casas decimais (``ROUND_HALF_UP``)."""
     dec = parse_decimal(value, field_name="valor_brl")
-    return _normalize_signed_zero(dec.quantize(CENTAVOS, rounding=ROUND_HALF_UP))
+    try:
+        return _normalize_signed_zero(dec.quantize(CENTAVOS, rounding=ROUND_HALF_UP))
+    except InvalidOperation as exc:
+        raise ValueError(f"Campo 'valor_brl' fora do intervalo quantizável: {value!r}.") from exc
 
 
 def quantize_pct(value: DecimalInput, places: int = 2) -> Decimal:
     """Arredonda um percentual para ``places`` casas decimais (``ROUND_HALF_UP``)."""
-    if isinstance(places, bool) or not isinstance(places, int) or places < 0:
-        raise ValueError("Número de casas decimais 'places' deve ser um inteiro não negativo.")
+    if isinstance(places, bool) or not isinstance(places, int) or not (0 <= places <= 18):
+        raise ValueError("Número de casas decimais 'places' deve ser um inteiro entre 0 e 18.")
     dec = parse_decimal(value, field_name="percentual")
     quantum = Decimal(1).scaleb(-places)
-    return _normalize_signed_zero(dec.quantize(quantum, rounding=ROUND_HALF_UP))
+    try:
+        return _normalize_signed_zero(dec.quantize(quantum, rounding=ROUND_HALF_UP))
+    except InvalidOperation as exc:
+        raise ValueError(f"Campo 'percentual' fora do intervalo quantizável: {value!r}.") from exc
 
 
 def to_cents(value: DecimalInput) -> int:
@@ -113,7 +119,12 @@ def from_cents(cents: int) -> Decimal:
     """Converte centavos inteiros para ``Decimal`` exato com 2 casas decimais."""
     if isinstance(cents, bool) or not isinstance(cents, int):
         raise TypeError(f"Campo 'cents' deve ser int (recebido {type(cents).__name__}).")
-    return _normalize_signed_zero((Decimal(cents) / CEM).quantize(CENTAVOS, rounding=ROUND_HALF_UP))
+    try:
+        return _normalize_signed_zero(
+            (Decimal(cents) / CEM).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+        )
+    except InvalidOperation as exc:
+        raise ValueError(f"Campo 'cents' fora do intervalo quantizável: {cents!r}.") from exc
 
 
 def format_brl(value: DecimalInput) -> str:

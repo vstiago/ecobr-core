@@ -195,3 +195,21 @@ def test_acronym_camelcase_extend_flag_and_saude_phone() -> None:
     for phone in ("(11) 91234 5678", "11 91234 5678"):
         assert detect_pii_in_string(phone, BASE_ZERO_PII_POLICY) is None
         assert detect_pii_in_string(phone, saude_policy) is not None
+
+
+def test_policy_extend_merges_all_fields_without_mutation() -> None:
+    custom = BASE_ZERO_PII_POLICY.extend(
+        prohibited_keys=frozenset({"matricula_custom"}),
+        prohibited_key_tokens=frozenset({"tokensecreto"}),
+        allowed_keys=frozenset({"pis_flag_meta"}),
+        string_detectors=(lambda v: "Token secreto detectado." if "SEC-" in v else None,),
+        key_error_hint="Hint customizado.",
+    )
+    assert is_prohibited_key("matricula_custom", custom)
+    assert not is_prohibited_key("matricula_custom", BASE_ZERO_PII_POLICY)
+    assert is_prohibited_key("campo_tokensecreto_x", custom)
+    assert not is_prohibited_key("pis_flag_meta", custom)
+    assert detect_pii_in_string("valor SEC-123", custom) == "Token secreto detectado."
+    assert detect_pii_in_string("valor SEC-123", BASE_ZERO_PII_POLICY) is None
+    with pytest.raises(ValueError, match="Hint customizado"):
+        scan_payload_zero_pii({"matricula_custom": "x"}, custom)

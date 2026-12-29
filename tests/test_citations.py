@@ -90,3 +90,10 @@ def test_citation_models_frozen_and_strict() -> None:
     assert link.app_id == "direitos"
     with pytest.raises(ValidationError):
         CrossLink(app_id="direitos", titulo="Ruim", url="http://vstiago.github.io/")
+
+
+def test_validate_https_url_rejects_edge_control_chars() -> None:
+    assert validate_https_url(" https://www.gov.br/ ") == "https://www.gov.br/"
+    for bad in ("https://www.gov.br/\n", "\thttps://www.gov.br/", "https://www.gov.br/\r"):
+        with pytest.raises(ValueError):
+            validate_https_url(bad)

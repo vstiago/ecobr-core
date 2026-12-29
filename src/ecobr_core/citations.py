@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _CONTROL_OR_WS_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 
@@ -16,6 +17,10 @@ def validate_https_url(value: str | None, *, field_name: str = "url_oficial") ->
     """Valida URL HTTPS estrita sem credenciais, backslashes ou caracteres de controle."""
     if value is None:
         return None
+    if _CONTROL_RE.search(value):
+        raise ValueError(
+            f"{field_name} não pode conter espaços internos ou caracteres de controle."
+        )
     cleaned = value.strip()
     if not cleaned:
         raise ValueError(f"{field_name} não pode ser vazia; omita ou informe None.")

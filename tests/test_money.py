@@ -144,3 +144,14 @@ def test_business_day_rollovers_and_leap_year() -> None:
     assert last_business_day_of_month(2028, 2) == date(2028, 2, 29)
     # 2027-02-28 is Sunday -> Fri 2027-02-26
     assert last_business_day_of_month(2027, 2) == date(2027, 2, 26)
+
+
+def test_huge_exponents_and_pct_places_cap() -> None:
+    with pytest.raises(ValueError, match="quantizável"):
+        quantize_brl("1e9999999")
+    with pytest.raises(ValueError, match="quantizável"):
+        quantize_pct("1e50000", places=2)
+    with pytest.raises(ValueError, match="entre 0 e 18"):
+        quantize_pct("1.23", places=19)
+    with pytest.raises(ValueError, match="quantizável"):
+        from_cents(10**40)
