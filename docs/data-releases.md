@@ -36,11 +36,16 @@ uv run python scripts/build_municipios_asset.py \
   --input-json municipios-ibge.json \
   --output-dir dist-data
 
-# Publicação manual (apenas após revisão e aprovação):
+# Publicação via GitHub Actions (recomendado, imutável com --latest=false):
+#   - push de tag `data-municipios-2026.12`, ou
+#   - workflow_dispatch em `.github/workflows/data-release-municipios.yml` com input `vigencia=2026.12`
+#
+# Ou publicação manual (apenas após revisão e aprovação):
 gh release create data-municipios-2026.12 \
   dist-data/br-municipios-2026.json.gz \
   dist-data/br-municipios-2026-manifest.json \
   dist-data/SHA256SUMS \
+  --latest=false \
   --title "data-municipios-2026.12 (IBGE)" \
   --notes "Ativo compartilhado de municípios IBGE (determinístico, SHA-256 verificado)."
 ```

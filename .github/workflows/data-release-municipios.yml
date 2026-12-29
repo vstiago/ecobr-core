@@ -1,0 +1,95 @@
+name: Data Release (data-municipios)
+
+on:
+  push:
+    tags: ["data-municipios-*"]
+  workflow_dispatch:
+    inputs:
+      vigencia:
+        description: "Competência da release no formato YYYY.MM (ex.: 2026.12)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish-municipios:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_VIGENCIA: ${{ inputs.vigencia }}
+      REF_NAME: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Validate vigencia and build deterministic IBGE assets
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            VIGENCIA="${INPUT_VIGENCIA}"
+          else
+            if [[ "${REF_NAME}" != data-municipios-* ]]; then
+              echo "ERROR: Tag inválida: ${REF_NAME}" >&2
+              exit 1
+            fi
+            VIGENCIA="${REF_NAME#data-municipios-}"
+          fi
+
+          if [[ ! "${VIGENCIA}" =~ ^[0-9]{4}\.(0[1-9]|1[0-2])$ ]]; then
+            echo "ERROR: Vigência inválida '${VIGENCIA}' (esperado YYYY.MM com mês 01-12)." >&2
+            exit 1
+          fi
+
+          YEAR="${VIGENCIA%%.*}"
+          TAG="data-municipios-${VIGENCIA}"
+          OUT_DIR="${RUNNER_TEMP}/municipios-out"
+          rm -rf "${OUT_DIR}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "ERROR: Release '${TAG}' já existe; releases de dados são imutáveis." >&2
+            exit 1
+          fi
+
+          uv run python scripts/build_municipios_asset.py \
+            --vigencia "${VIGENCIA}" \
+            --output-dir "${OUT_DIR}"
+
+          GZ_FILE="br-municipios-${YEAR}.json.gz"
+          MAN_FILE="br-municipios-${YEAR}-manifest.json"
+          test -f "${OUT_DIR}/${GZ_FILE}"
+          test -f "${OUT_DIR}/${MAN_FILE}"
+          test -f "${OUT_DIR}/SHA256SUMS"
+          (cd "${OUT_DIR}" && sha256sum -c SHA256SUMS)
+
+          {
+            echo "TAG=${TAG}"
+            echo "YEAR=${YEAR}"
+            echo "OUT_DIR=${OUT_DIR}"
+            echo "GZ_FILE=${GZ_FILE}"
+            echo "MAN_FILE=${MAN_FILE}"
+          } >> "${GITHUB_ENV}"
+
+      - name: Publish immutable GitHub Release (--latest=false)
+        run: |
+          set -euo pipefail
+          gh release create "${TAG}" \
+            "${OUT_DIR}/${GZ_FILE}" \
+            "${OUT_DIR}/${MAN_FILE}" \
+            "${OUT_DIR}/SHA256SUMS" \
+            --latest=false \
+            --title "${TAG} (IBGE)" \
+            --notes "Ativo compartilhado de municípios brasileiros (IBGE), determinístico e verificado por SHA-256. Consulte docs/data-releases.md."
