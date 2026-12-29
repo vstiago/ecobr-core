@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from datetime import date
 from typing import Literal
@@ -14,7 +15,7 @@ _CONTROL_OR_WS_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 
 def validate_https_url(value: str | None, *, field_name: str = "url_oficial") -> str | None:
-    """Valida URL HTTPS estrita sem credenciais, backslashes ou caracteres de controle."""
+    """Valida URL HTTPS estrita sem credenciais, IP literal, porta != 443 ou controle."""
     if value is None:
         return None
     if _CONTROL_RE.search(value):
@@ -35,8 +36,21 @@ def validate_https_url(value: str | None, *, field_name: str = "url_oficial") ->
         raise ValueError(f"{field_name} deve usar exclusivamente o esquema https://.")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError(f"{field_name} não pode conter credenciais embutidas.")
-    if not parsed.hostname:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{field_name} contém porta inválida.") from exc
+    if port is not None and port != 443:
+        raise ValueError(f"{field_name} permite apenas a porta padrão HTTPS (443).")
+    host = (parsed.hostname or "").strip("[]").lower().rstrip(".")
+    if not host:
         raise ValueError(f"{field_name} deve informar um host válido.")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError(f"{field_name} não permite endereço IP literal: {host!r}.")
     return cleaned
 
 

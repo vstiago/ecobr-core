@@ -20,8 +20,20 @@ except ImportError as exc:
 
 from ecobr_core.zero_pii import BASE_ZERO_PII_POLICY, ZeroPIIPolicy, detect_pii_in_string
 
-_ABS_PATH_RE = re.compile(
-    r"(?:local:|cache:|download:)?(?:/[A-Za-z0-9._-]+){2,}|[A-Za-z]:\\[A-Za-z0-9._\\-]+"
+_SCRUB_RE = re.compile(
+    r"(?P<url>https?://[^\s\"'<>)]+)"
+    r"|(?P<path>"
+    r"\"\\\\[A-Za-z0-9._-]+\\[^\"\r\n]+\""
+    r"|'\\\\[A-Za-z0-9._-]+\\[^'\r\n]+'"
+    r"|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._$\\-]+"
+    r"|\"[A-Za-z]:\\[^\"\r\n]+\""
+    r"|'[A-Za-z]:\\[^'\r\n]+'"
+    r"|[A-Za-z]:\\(?:[^\\\"'<>:\r\n|?*\s]+\\)*[^\\\"'<>:\r\n|?*\s]+"
+    r"|\"(?:local:|cache:|download:)?(?:/[^\"/\r\n]+){2,}/?\""
+    r"|'(?:local:|cache:|download:)?(?:/[^'/\r\n]+){2,}/?'"
+    r"|(?:local:|cache:|download:)?(?:/[A-Za-z0-9._-]+){2,}/?"
+    r"|(?<![A-Za-z0-9._-])(?:local:|cache:|download:)?/(?:tmp|etc|var|home|root|opt|usr|Users)\b/?"
+    r")"
 )
 
 READ_ONLY_ANNOTATIONS = ToolAnnotations(
@@ -32,9 +44,15 @@ READ_ONLY_ANNOTATIONS = ToolAnnotations(
 )
 
 
+def _scrub_match(match: re.Match[str]) -> str:
+    if match.group("url") is not None:
+        return match.group("url")
+    return "<caminho-omitido>"
+
+
 def scrub_host_paths(message: str) -> str:
-    """Remove caminhos absolutos Unix/Windows de mensagens de erro."""
-    return _ABS_PATH_RE.sub("<caminho-omitido>", message)
+    """Remove caminhos absolutos Unix/Windows/UNC preservando URLs HTTP(S)."""
+    return _SCRUB_RE.sub(_scrub_match, message)
 
 
 def sanitize_error_text(
@@ -47,11 +65,13 @@ def sanitize_error_text(
     reason = detect_pii_in_string(message, policy=policy)
     if reason is not None:
         return f"Entrada rejeitada pela política Zero-PII: {reason}"
-    cleaned = sanitizer(message) if sanitizer is not None else message
-    post_reason = detect_pii_in_string(cleaned, policy=policy)
-    if post_reason is not None:
-        return f"Entrada rejeitada pela política Zero-PII: {post_reason}"
-    return scrub_host_paths(cleaned)
+    if sanitizer is not None:
+        cleaned = sanitizer(message)
+        post_reason = detect_pii_in_string(cleaned, policy=policy)
+        if post_reason is not None:
+            return f"Entrada rejeitada pela política Zero-PII: {post_reason}"
+        return scrub_host_paths(cleaned)
+    return scrub_host_paths(message)
 
 
 def format_validation_error(
