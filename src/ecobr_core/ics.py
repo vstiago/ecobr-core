@@ -25,7 +25,10 @@ class IcsAlarm:
 
 @dataclass(frozen=True, slots=True)
 class IcsEvent:
-    """Evento ``VEVENT`` de dia inteiro (``VALUE=DATE``) compatível com ``report-core.js``."""
+    """Evento ``VEVENT`` de dia inteiro (``VALUE=DATE``) compatível com ``report-core.js``.
+
+    ``extra_lines`` deve conter apenas linhas de propriedade RFC 5545 confiáveis e já formatadas.
+    """
 
     uid: str
     date_compact: str
@@ -50,7 +53,7 @@ def fold_ics_line(line: object, max_octets: int = 75) -> str:
     """Dobra uma linha RFC 5545 pelo limite em octetos UTF-8 sem partir code points."""
     if isinstance(max_octets, bool) or not isinstance(max_octets, int) or max_octets < 2:
         raise ValueError("max_octets deve ser um inteiro >= 2.")
-    text = "" if line is None else str(line)
+    text = _CRLF_RE.sub("", "" if line is None else str(line))
     chunks: list[str] = []
     current_parts: list[str] = []
     current_bytes = 0
@@ -104,14 +107,20 @@ def build_ics_calendar(
         lines.append(f"X-WR-CALNAME:{_esc(cal_name)}")
 
     for ev in events:
-        if not ev.uid or not ev.date_compact or not ev.summary:
+        clean_date = sanitize_ics_single_line(ev.date_compact)
+        if not ev.uid or not clean_date or not ev.summary:
             continue
+        clean_dtstamp = sanitize_ics_single_line(ev.dt_stamp) if ev.dt_stamp else ""
+        if not clean_dtstamp:
+            clean_dtstamp = sanitize_ics_single_line(dt_stamp)
         lines.append("BEGIN:VEVENT")
         lines.append(f"UID:{_esc(ev.uid)}")
-        lines.append(f"DTSTAMP:{sanitize_ics_single_line(ev.dt_stamp or dt_stamp)}")
-        lines.append(f"DTSTART;VALUE=DATE:{sanitize_ics_single_line(ev.date_compact)}")
+        lines.append(f"DTSTAMP:{clean_dtstamp}")
+        lines.append(f"DTSTART;VALUE=DATE:{clean_date}")
         if ev.date_end_compact:
-            lines.append(f"DTEND;VALUE=DATE:{sanitize_ics_single_line(ev.date_end_compact)}")
+            clean_date_end = sanitize_ics_single_line(ev.date_end_compact)
+            if clean_date_end:
+                lines.append(f"DTEND;VALUE=DATE:{clean_date_end}")
         if ev.rrule:
             clean_rrule = sanitize_ics_single_line(ev.rrule)
             if clean_rrule:

@@ -198,18 +198,64 @@ def test_acronym_camelcase_extend_flag_and_saude_phone() -> None:
 
 
 def test_policy_extend_merges_all_fields_without_mutation() -> None:
+    import re
+
+    custom_re = re.compile(r"\bSEC-\d{3,}\b")
+
+    def _detect_custom(value: str) -> str | None:
+        return "Token secreto detectado." if custom_re.search(value) else None
+
     custom = BASE_ZERO_PII_POLICY.extend(
         prohibited_keys=frozenset({"matricula_custom"}),
         prohibited_key_tokens=frozenset({"tokensecreto"}),
+        prohibited_key_prefixes=("interno_",),
+        prohibited_key_phrases=("codigo_interno",),
         allowed_keys=frozenset({"pis_flag_meta"}),
-        string_detectors=(lambda v: "Token secreto detectado." if "SEC-" in v else None,),
+        allowed_boolean_keys=frozenset({"cpf_valido_flag"}),
+        allowed_optional_boolean_keys=frozenset({"nis_opcional_flag"}),
+        allowed_integer_keys={"qtd_lotes": (1, 100)},
+        string_detectors=(_detect_custom,),
         key_error_hint="Hint customizado.",
     )
+    # Extra forbidden keys/tokens/prefixes/phrases sem mutar BASE_ZERO_PII_POLICY
     assert is_prohibited_key("matricula_custom", custom)
     assert not is_prohibited_key("matricula_custom", BASE_ZERO_PII_POLICY)
     assert is_prohibited_key("campo_tokensecreto_x", custom)
+    assert not is_prohibited_key("campo_tokensecreto_x", BASE_ZERO_PII_POLICY)
+    assert is_prohibited_key("interno_abc", custom)
+    assert not is_prohibited_key("interno_abc", BASE_ZERO_PII_POLICY)
+    assert is_prohibited_key("meu_codigo_interno_x", custom)
+    assert not is_prohibited_key("meu_codigo_interno_x", BASE_ZERO_PII_POLICY)
+
+    # Allowed keys e allowlists tipadas
     assert not is_prohibited_key("pis_flag_meta", custom)
-    assert detect_pii_in_string("valor SEC-123", custom) == "Token secreto detectado."
-    assert detect_pii_in_string("valor SEC-123", BASE_ZERO_PII_POLICY) is None
+    assert is_prohibited_key("pis_flag_meta", BASE_ZERO_PII_POLICY)
+    assert_no_pii_in_mapping(
+        {
+            "pis_flag_meta": "ok",
+            "cpf_valido_flag": True,
+            "nis_opcional_flag": None,
+            "qtd_lotes": 10,
+        },
+        custom,
+    )
+    with pytest.raises(ValueError):
+        assert_no_pii_in_mapping({"cpf_valido_flag": "sim"}, custom)
+    with pytest.raises(ValueError):
+        assert_no_pii_in_mapping({"nis_opcional_flag": 1}, custom)
+    with pytest.raises(ValueError):
+        assert_no_pii_in_mapping({"qtd_lotes": 101}, custom)
+
+    # Extra regex detector (base não é mutada)
+    assert detect_pii_in_string("valor SEC-1234", custom) == "Token secreto detectado."
+    assert detect_pii_in_string("valor SEC-12", custom) is None
+    assert detect_pii_in_string("valor SEC-1234", BASE_ZERO_PII_POLICY) is None
+
+    # Hint customizado propagado
     with pytest.raises(ValueError, match="Hint customizado"):
         scan_payload_zero_pii({"matricula_custom": "x"}, custom)
+    assert BASE_ZERO_PII_POLICY.key_error_hint != "Hint customizado."
+
+    # Comportamento intencional sem split cego letra/dígito
+    assert normalize_key("CNPJ123Empresa") == "cnpj123_empresa"
+    assert normalize_key("cid10") == "cid10"
