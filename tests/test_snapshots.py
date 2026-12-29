@@ -634,3 +634,18 @@ def test_read_prefix_nofollow_and_release_tag_helper(tmp_path: Path) -> None:
     assert snapshots._is_valid_release_tag("v0.1.2") is True
     for bad_tag in ("", ".", "..", "data-v1..bad", "a/b", "tag com espaco"):
         assert snapshots._is_valid_release_tag(bad_tag) is False, bad_tag
+
+
+def test_read_regular_file_nofollow_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    import os
+    import time
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("os.mkfifo indisponível nesta plataforma.")
+    fifo = tmp_path / "blocking_test.fifo"
+    os.mkfifo(fifo)
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="não é um arquivo regular"):
+        snapshots.read_regular_file_nofollow(fifo, 1024)
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.0, f"read_regular_file_nofollow bloqueou no FIFO ({elapsed:.2f}s)"

@@ -77,7 +77,7 @@ def read_regular_file_nofollow(path: Path, max_bytes: int) -> bytes:
         raise ValueError("max_bytes deve ser não negativo.")
     if path.is_symlink():
         raise ValueError(f"Symlink recusado por segurança: '{path}'.")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(str(path), flags)
     except OSError as exc:
