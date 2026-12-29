@@ -37,7 +37,7 @@ DEFAULT_EXPECTED_COUNT = 5571
 SCHEMA_VERSION = "1.0.0"
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 _IBGE_CODE_RE = re.compile(r"^\d{7}$")
-_VIGENCIA_RE = re.compile(r"^\d{4}\.\d{2}$")
+_VIGENCIA_RE = re.compile(r"^\d{4}\.(?:0[1-9]|1[0-2])$")
 _DECIMAL_4_RE = re.compile(r"^-?\d+(?:\.\d{1,4})?$")
 _CATALOG_PII_POLICY = BASE_ZERO_PII_POLICY.extend(allowed_keys=frozenset({"nome"}))
 

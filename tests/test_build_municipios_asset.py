@@ -193,3 +193,21 @@ def test_cli_offline_input_json_end_to_end(tmp_path: Path) -> None:
         f"{compute_bytes_sha256(man_bytes)}  br-municipios-2026-manifest.json\n"
     )
     assert sums_path.read_text(encoding="utf-8") == expected_sums
+
+
+def test_rejects_invalid_vigencia_month() -> None:
+    mod = _load_builder_module()
+    for bad_vig in ("2026.00", "2026.13", "2026-12", "26.12"):
+        with pytest.raises(ValueError, match="Vigência inválida"):
+            mod.build_municipios_artifacts(
+                _SAMPLE_IBGE_API,
+                vigencia=bad_vig,
+                expected_count=3,
+            )
+    for good_vig in ("2026.01", "2026.12"):
+        _, _, _, man_txt, _ = mod.build_municipios_artifacts(
+            _SAMPLE_IBGE_API,
+            vigencia=good_vig,
+            expected_count=3,
+        )
+        assert json.loads(man_txt)["vigencia"] == good_vig
