@@ -146,3 +146,51 @@ else:
         check=True,
     )
     assert proc.stdout.strip() == "OK"
+
+
+def test_mcp_custom_sanitizer_callback_and_pii_isolation() -> None:
+    seen: list[str] = []
+
+    def _domain_sanitizer(msg: str) -> str:
+        seen.append(msg)
+        return msg.replace("DETALHE_INTERNO", "MENSAGEM_LIMPA")
+
+    class _M(BaseModel):
+        codigo: str
+
+        @classmethod
+        def _raise_err(cls, text: str) -> None:
+            from pydantic import field_validator
+
+            class _Inner(BaseModel):
+                v: str
+
+                @field_validator("v")
+                @classmethod
+                def _check(cls, val: str) -> str:
+                    raise ValueError(val)
+
+            _Inner.model_validate({"v": text})
+
+    with pytest.raises(ValidationError) as exc_clean:
+        _M._raise_err("DETALHE_INTERNO; parte2")
+    out_clean = format_validation_error(exc_clean.value, sanitizer=_domain_sanitizer)
+    assert "MENSAGEM_LIMPA; parte2" in out_clean
+    assert "DETALHE_INTERNO" not in out_clean
+    assert len(seen) == 1
+
+    seen.clear()
+    raw_cpf = "123.456.789-00"
+    with pytest.raises(ValidationError) as exc_pii:
+        _M._raise_err(f"erro {raw_cpf}")
+    out_pii = format_validation_error(exc_pii.value, sanitizer=_domain_sanitizer)
+    assert raw_cpf not in out_pii
+    assert seen == []
+
+    tool_err = to_safe_tool_error(RuntimeError("DETALHE_INTERNO; ctx"), sanitizer=_domain_sanitizer)
+    assert "MENSAGEM_LIMPA; ctx" in str(tool_err)
+    assert "DETALHE_INTERNO" not in str(tool_err)
+
+    tool_pii = to_safe_tool_error(RuntimeError(f"leak {raw_cpf}"), sanitizer=_domain_sanitizer)
+    assert raw_cpf not in str(tool_pii)
+    assert len(seen) == 1

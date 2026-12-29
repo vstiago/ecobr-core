@@ -28,3 +28,9 @@ pip install "ecobr-core[mcp]"     # inclui helpers para mcp>=2.3.0,<3
 - **`import ecobr_core`:** nunca importa `ecobr_core.mcp` eagerly.
 - **Testes:** 100% offline (sem chamadas de rede em testes unitários).
 - **SemVer:** API pública estável em `0.x` com notas de migração por minor; licença MIT.
+
+## Notas de Adoção
+
+- **Zero-PII pack-first:** Ao compor um pack de domínio com a política base, prefira `PACK.merge(BASE_ZERO_PII_POLICY).extend(key_error_hint=PACK.key_error_hint)` para que detectores específicos (CAR, NIRF/CIB, CNS, CID, ENEM) executem antes de regras genéricas (`14 dígitos`, `RG`).
+- **Paridade JS de citações (`provisional`):** `LegalCitation` e `StatutoryDeadline` expõem `provisional: bool = False`. Adotantes com testes `deepStrictEqual` contra JS legado podem emitir `provisional: false` no JS ou omitir o campo quando `False` via `@model_serializer(mode="wrap")`.
+

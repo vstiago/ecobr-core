@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -40,18 +41,24 @@ def sanitize_error_text(
     message: str,
     *,
     policy: ZeroPIIPolicy = BASE_ZERO_PII_POLICY,
+    sanitizer: Callable[[str], str] | None = None,
 ) -> str:
     """Impede eco de PII e vazamento de caminhos do host em mensagens de erro."""
     reason = detect_pii_in_string(message, policy=policy)
     if reason is not None:
         return f"Entrada rejeitada pela política Zero-PII: {reason}"
-    return scrub_host_paths(message)
+    cleaned = sanitizer(message) if sanitizer is not None else message
+    post_reason = detect_pii_in_string(cleaned, policy=policy)
+    if post_reason is not None:
+        return f"Entrada rejeitada pela política Zero-PII: {post_reason}"
+    return scrub_host_paths(cleaned)
 
 
 def format_validation_error(
     exc: ValidationError,
     *,
     policy: ZeroPIIPolicy = BASE_ZERO_PII_POLICY,
+    sanitizer: Callable[[str], str] | None = None,
 ) -> str:
     """Formata erros Pydantic sem expor ``input_value`` nem URLs de documentação."""
     parts: list[str] = []
@@ -67,7 +74,11 @@ def format_validation_error(
         if err_type == "extra_forbidden":
             parts.append("Campo extra não permitido (política Zero-PII / extra='forbid').")
             continue
-        msg = sanitize_error_text(str(err.get("msg", "Valor inválido.")), policy=policy)
+        msg = sanitize_error_text(
+            str(err.get("msg", "Valor inválido.")),
+            policy=policy,
+            sanitizer=sanitizer,
+        )
         parts.append(f"{loc}: {msg}" if loc else msg)
     if not parts:
         return "Entrada inválida."
@@ -78,17 +89,18 @@ def to_safe_tool_error(
     exc: Exception,
     *,
     policy: ZeroPIIPolicy = BASE_ZERO_PII_POLICY,
+    sanitizer: Callable[[str], str] | None = None,
 ) -> ToolError:
     """Converte exceções em ``ToolError`` sanitizado (Zero-PII e sem paths do host)."""
     if isinstance(exc, ToolError):
-        return ToolError(sanitize_error_text(str(exc), policy=policy))
+        return ToolError(sanitize_error_text(str(exc), policy=policy, sanitizer=sanitizer))
     if isinstance(exc, ValidationError):
-        return ToolError(format_validation_error(exc, policy=policy))
+        return ToolError(format_validation_error(exc, policy=policy, sanitizer=sanitizer))
     if isinstance(exc, KeyError):
         return ToolError("Registro solicitado não encontrado na base local.")
     if isinstance(exc, OSError):
         return ToolError("Falha de leitura local ao acessar dados offline.")
-    return ToolError(sanitize_error_text(str(exc), policy=policy))
+    return ToolError(sanitize_error_text(str(exc), policy=policy, sanitizer=sanitizer))
 
 
 def ensure_zero_pii_tool_arg(

@@ -935,11 +935,13 @@ def detect_pii_in_string(value: str, policy: ZeroPIIPolicy = BASE_ZERO_PII_POLIC
     return None
 
 
-def _safe_key_label(raw_key: object, policy: ZeroPIIPolicy) -> str:
+def _safe_key_label(
+    raw_key: object, policy: ZeroPIIPolicy, *, pii_checked_clean: bool = False
+) -> str:
     key_str = str(raw_key)
     if (
         len(key_str) > 64
-        or detect_pii_in_string(key_str, policy=policy) is not None
+        or (not pii_checked_clean and detect_pii_in_string(key_str, policy=policy) is not None)
         or is_prohibited_key(raw_key, policy=policy)
     ):
         return "<chave-omitida>"
@@ -977,7 +979,7 @@ def _scan_value(
                     f"('<chave-omitida>'): {key_reason}"
                 )
             normalized_key = normalize_key(raw_key)
-            safe_label = _safe_key_label(raw_key, policy)
+            safe_label = _safe_key_label(raw_key, policy, pii_checked_clean=True)
             item_path = f"{path}.{safe_label}"
             if normalized_key in policy.allowed_boolean_keys:
                 if not isinstance(item, bool):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import hmac
@@ -37,6 +38,7 @@ GITHUB_RELEASE_ALLOWED_HOSTS: tuple[str, ...] = (
 _READ_CHUNK_BYTES = 65536
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _CONTROL_OR_WS_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -71,6 +73,8 @@ def safe_child_path(base_dir: Path, filename: str) -> Path:
 
 def read_regular_file_nofollow(path: Path, max_bytes: int) -> bytes:
     """Lê arquivo regular sem seguir symlinks (``O_NOFOLLOW``) com teto estrito de bytes."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes deve ser não negativo.")
     if path.is_symlink():
         raise ValueError(f"Symlink recusado por segurança: '{path}'.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -124,7 +128,13 @@ def write_bytes_nofollow(path: Path, data: bytes) -> None:
     if path.is_symlink():
         raise ValueError(f"Symlink recusado para escrita por segurança: '{path}'.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_TRUNC
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
         fd = os.open(str(path), flags, 0o644)
     except OSError as exc:
@@ -339,7 +349,7 @@ def extract_zip_safe(
         with zipfile.ZipFile(zip_path, "r") as zf:
             for member in zf.infolist():
                 raw_name = member.filename
-                if "\\" in raw_name or "\x00" in raw_name:
+                if "\\" in raw_name or _CONTROL_RE.search(raw_name):
                     raise ValueError(f"Entrada zip insegura detectada: {raw_name!r}.")
                 pure = PurePosixPath(raw_name)
                 if pure.is_absolute() or ".." in pure.parts:
@@ -349,6 +359,15 @@ def extract_zip_safe(
                 mode = member.external_attr >> 16
                 if stat.S_ISLNK(mode):
                     raise ValueError(f"Symlink rejeitado dentro do zip: {raw_name!r}.")
+                fmt = stat.S_IFMT(mode)
+                if (
+                    fmt != 0
+                    and not stat.S_ISREG(mode)
+                    and not (member.is_dir() and stat.S_ISDIR(mode))
+                ):
+                    raise ValueError(
+                        f"Entrada especial não regular rejeitada no zip: {raw_name!r}."
+                    )
                 if member.is_dir():
                     continue
 
@@ -356,10 +375,13 @@ def extract_zip_safe(
                 if not base_name or base_name in (".", ".."):
                     raise ValueError(f"Nome de arquivo inválido no zip: {raw_name!r}.")
 
-                if norm_filenames is not None and base_name.lower() not in norm_filenames:
-                    if norm_suffixes is None or not base_name.lower().endswith(norm_suffixes):
+                name_lc = base_name.lower()
+                if norm_filenames is not None and norm_suffixes is not None:
+                    if name_lc not in norm_filenames and not name_lc.endswith(norm_suffixes):
                         raise ValueError(f"Arquivo não permitido no zip: {raw_name!r}.")
-                elif norm_suffixes is not None and not base_name.lower().endswith(norm_suffixes):
+                elif norm_filenames is not None and name_lc not in norm_filenames:
+                    raise ValueError(f"Arquivo não permitido no zip: {raw_name!r}.")
+                elif norm_suffixes is not None and not name_lc.endswith(norm_suffixes):
                     raise ValueError(f"Extensão não permitida no zip: {raw_name!r}.")
 
                 file_count += 1
@@ -427,6 +449,8 @@ def assert_safe_https_url(
     max_length: int = 2048,
 ) -> str:
     """Valida URL HTTPS estrita sem credenciais, IP literal, porta != 443 ou host proibido."""
+    if _CONTROL_RE.search(url):
+        raise ValueError("URL inválida ou insegura.")
     cleaned = url.strip()
     if not cleaned or len(cleaned) > max_length or _CONTROL_OR_WS_RE.search(cleaned):
         raise ValueError("URL inválida ou insegura.")
@@ -625,6 +649,8 @@ def http_get_bytes(
     non_retryable_statuses: frozenset[int] = _NON_RETRYABLE_STATUSES,
 ) -> tuple[int, bytes]:
     """Executa GET HTTPS estrito em stdlib com streaming limitado e backoff exponencial."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes deve ser não negativo.")
     safe_url = assert_safe_https_url(
         url,
         allowed_hosts=allowed_hosts,
@@ -665,6 +691,8 @@ def http_get_bytes(
                 raise
             if attempt + 1 >= attempts:
                 raise
+            with contextlib.suppress(Exception):
+                exc.close()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_exc = exc
             if attempt + 1 >= attempts:
@@ -690,6 +718,8 @@ def download_https_to_file(
     max_redirects: int = 5,
 ) -> tuple[int, str]:
     """Baixa HTTPS em streaming, valida SHA-256 antes do ``os.replace`` e recusa symlink."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes deve ser não negativo.")
     safe_url = assert_safe_https_url(
         url,
         allowed_hosts=allowed_hosts,
@@ -755,7 +785,10 @@ def download_https_to_file(
 def _validate_repo_and_tag(repo: str, tag: str | None = None) -> None:
     if not _REPO_RE.fullmatch(repo) or ".." in repo:
         raise ValueError(f"Repositório GitHub inválido: {repo!r}.")
-    if tag is not None and (not _TAG_RE.fullmatch(tag) or ".." in tag):
+    owner, name = repo.split("/", 1)
+    if owner in (".", "..") or name in (".", ".."):
+        raise ValueError(f"Repositório GitHub inválido: {repo!r}.")
+    if tag is not None and (not _TAG_RE.fullmatch(tag) or ".." in tag or tag == "."):
         raise ValueError(f"Tag de release inválida: {tag!r}.")
 
 
@@ -840,7 +873,12 @@ def discover_github_release_assets(
     )
     atom_text = raw_atom.decode("utf-8")
     for match_tag in re.findall(r"/releases/tag/([^\"'<>\s/]+)", atom_text):
-        if match_tag.startswith(tag_prefix) and _TAG_RE.fullmatch(match_tag):
+        if (
+            match_tag.startswith(tag_prefix)
+            and _TAG_RE.fullmatch(match_tag)
+            and ".." not in match_tag
+            and match_tag != "."
+        ):
             return match_tag, build_github_release_asset_urls(repo, match_tag, expected)
 
     raise LookupError(f"Nenhuma release de dados ({tag_prefix}*) encontrada em '{repo}'.")

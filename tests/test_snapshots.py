@@ -478,3 +478,131 @@ def test_cross_origin_redirect_strips_sensitive_headers() -> None:
     snapshots._strip_sensitive_headers(req)
     assert req.headers == {"Accept": "application/octet-stream"}
     assert req.unredirected_hdrs == {}
+
+
+def test_extract_zip_combined_allowlists_and_special_entries(tmp_path: Path) -> None:
+    import stat
+
+    good_zip = tmp_path / "combined_ok.zip"
+    with zipfile.ZipFile(good_zip, "w") as zf:
+        zf.writestr("manifest.json", '{"ok": true}')
+        zf.writestr("sub/data.parquet", b"PAR1")
+    out_ok = tmp_path / "out_ok"
+    extracted = extract_zip_safe(
+        good_zip,
+        out_ok,
+        allowed_filenames=frozenset({"manifest.json"}),
+        allowed_suffixes=(".parquet",),
+        flatten=True,
+    )
+    assert sorted(p.name for p in extracted) == ["data.parquet", "manifest.json"]
+
+    for bad_name in ("rogue.json", "evil.txt"):
+        bad_zip = tmp_path / f"{bad_name}.zip"
+        with zipfile.ZipFile(bad_zip, "w") as zf:
+            zf.writestr(bad_name, "nope")
+        with pytest.raises(ValueError, match="não permitido"):
+            extract_zip_safe(
+                bad_zip,
+                tmp_path / f"out_{bad_name}",
+                allowed_filenames=frozenset({"manifest.json"}),
+                allowed_suffixes=(".parquet",),
+            )
+
+    ctrl_zip = tmp_path / "ctrl.zip"
+    with zipfile.ZipFile(ctrl_zip, "w") as zf:
+        zf.writestr("bad\nname.txt", "x")
+    with pytest.raises(ValueError, match="insegura"):
+        extract_zip_safe(ctrl_zip, tmp_path / "out_ctrl")
+
+    fifo_zip = tmp_path / "fifo.zip"
+    with zipfile.ZipFile(fifo_zip, "w") as zf:
+        info = zipfile.ZipInfo("pipe.dat")
+        info.external_attr = (stat.S_IFIFO | 0o644) << 16
+        zf.writestr(info, b"")
+    with pytest.raises(ValueError, match="não regular"):
+        extract_zip_safe(fifo_zip, tmp_path / "out_fifo")
+
+
+def test_negative_max_bytes_url_newline_dot_segments_and_http_error_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"ok")
+    with pytest.raises(ValueError, match="não negativo"):
+        read_regular_file_nofollow(sample, -1)
+    with pytest.raises(ValueError, match="não negativo"):
+        http_get_bytes(
+            "https://api.github.com/test", allowed_hosts=("api.github.com",), max_bytes=-1
+        )
+    with pytest.raises(ValueError, match="não negativo"):
+        download_https_to_file(
+            "https://api.github.com/test",
+            tmp_path / "dl.bin",
+            allowed_hosts=("api.github.com",),
+            max_bytes=-1,
+        )
+
+    assert (
+        assert_safe_https_url(" https://api.github.com/x ", allowed_hosts=("api.github.com",))
+        == "https://api.github.com/x"
+    )
+    with pytest.raises(ValueError, match="inválida"):
+        assert_safe_https_url("https://api.github.com/x\n", allowed_hosts=("api.github.com",))
+
+    for bad_repo in ("./repo", "owner/."):
+        with pytest.raises(ValueError, match="inválido"):
+            build_github_release_asset_urls(bad_repo, "data-v1", ["a.json"])
+    with pytest.raises(ValueError, match="inválida"):
+        build_github_release_asset_urls("owner/repo", ".", ["a.json"])
+
+    # Atom fallback skips tag containing '..' and selects valid tag
+    atom_xml = (
+        b'<feed><entry><link href="/owner/repo/releases/tag/data-v1..bad"/></entry>'
+        b'<entry><link href="/owner/repo/releases/tag/data-v2"/></entry></feed>'
+    )
+
+    def _fake_get(url: str, **_kwargs: object) -> tuple[int, bytes]:
+        if "api.github.com" in url:
+            raise urllib.error.URLError("down")
+        return 200, atom_xml
+
+    monkeypatch.setattr(snapshots, "http_get_bytes", _fake_get)
+    tag, assets = discover_github_release_assets(
+        "owner/repo", tag_prefix="data-", filenames=["m.json"]
+    )
+    assert tag == "data-v2"
+    assert assets["m.json"].endswith("/data-v2/m.json")
+
+    from email.message import Message
+
+    # Retryable HTTPError calls close() before sleeping
+    closed_flag: list[bool] = []
+
+    class _ClosableHttpError(urllib.error.HTTPError):
+        def close(self) -> None:
+            closed_flag.append(True)
+
+    calls = 0
+
+    class _FakeOpener:
+        def open(self, _req: object, timeout: float = 0) -> object:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise _ClosableHttpError(
+                    "https://api.github.com/r", 503, "Service Unavailable", Message(), None
+                )
+            return io.BytesIO(b"recovered")
+
+    monkeypatch.setattr(snapshots, "_make_opener", lambda *_a, **_kw: _FakeOpener())
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    status, body = http_get_bytes(
+        "https://api.github.com/r",
+        allowed_hosts=("api.github.com",),
+        max_attempts=2,
+        backoff_seconds=0.0,
+    )
+    assert status == 200
+    assert body == b"recovered"
+    assert closed_flag == [True]

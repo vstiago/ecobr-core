@@ -118,6 +118,32 @@ jobs:
           print("Wheel verified: core_deps=", core_deps, "mcp_extra=", mcp_extra_deps)
           PY
 
+      - name: Verify isolated import without optional [mcp] extra
+        run: |
+          uv run --no-project --isolated --with dist/*.whl python - <<'PY'
+          import importlib
+
+          for mod in (
+              "ecobr_core",
+              "ecobr_core.money",
+              "ecobr_core.zero_pii",
+              "ecobr_core.citations",
+              "ecobr_core.params",
+              "ecobr_core.normativa",
+              "ecobr_core.snapshots",
+              "ecobr_core.ics",
+          ):
+              importlib.import_module(mod)
+
+          try:
+              importlib.import_module("ecobr_core.mcp")
+          except ImportError as exc:
+              assert "ecobr-core[mcp]" in str(exc), f"Unexpected ImportError message: {exc}"
+              print("Isolated non-[mcp] import verified:", exc)
+          else:
+              raise AssertionError("Expected ImportError when importing ecobr_core.mcp without [mcp]")
+          PY
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -159,5 +185,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
           (cd dist && sha256sum * > ../SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/* SHA256SUMS --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* SHA256SUMS --repo "$GITHUB_REPOSITORY" --generate-notes
