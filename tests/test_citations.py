@@ -97,3 +97,20 @@ def test_validate_https_url_rejects_edge_control_chars() -> None:
     for bad in ("https://www.gov.br/\n", "\thttps://www.gov.br/", "https://www.gov.br/\r"):
         with pytest.raises(ValueError):
             validate_https_url(bad)
+
+
+def test_validate_https_url_ports_and_ip_literals() -> None:
+    assert validate_https_url("https://www.gov.br:443/portal") == "https://www.gov.br:443/portal"
+    assert validate_https_url("https://www.gov.br:0443/portal") == "https://www.gov.br:0443/portal"
+    for bad in (
+        "https://www.gov.br:8443/portal",
+        "https://www.gov.br:80/portal",
+        "https://www.gov.br:abc/portal",
+        "https://127.0.0.1/secret",
+        "https://127.0.0.1./secret",
+        "https://192.168.0.10/x",
+        "https://[::1]/secret",
+        "https://[2001:db8::1]/secret",
+    ):
+        with pytest.raises(ValueError):
+            validate_https_url(bad)

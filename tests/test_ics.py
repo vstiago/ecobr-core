@@ -210,3 +210,30 @@ console.log(JSON.stringify(scenarios.map((s) => buildIcsCalendar(s))));
     )
     js_outputs = json.loads(proc.stdout)
     assert js_outputs == py_outputs
+
+
+def test_fold_ics_line_strips_crlf_and_rejects_crlf_only_dates() -> None:
+    assert fold_ics_line("SUMMARY:Ok\r\nX-EVIL:1") == "SUMMARY:OkX-EVIL:1"
+
+    ics = build_ics_calendar(
+        dt_stamp="20261215T000000Z",
+        events=(
+            IcsEvent(
+                uid="skip-crlf@local",
+                date_compact="\r\n  \n",
+                summary="Deve ser ignorado",
+            ),
+            IcsEvent(
+                uid="keep-fallback@local",
+                date_compact="20270501",
+                date_end_compact="\r\n ",
+                dt_stamp="\r\n",
+                summary="Data válida",
+            ),
+        ),
+    )
+    assert "skip-crlf@local" not in ics
+    assert "keep-fallback@local" in ics
+    assert "DTSTAMP:20261215T000000Z\r\n" in ics
+    assert "DTSTART;VALUE=DATE:20270501\r\n" in ics
+    assert "DTEND;VALUE=DATE:" not in ics

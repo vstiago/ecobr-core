@@ -33,4 +33,9 @@ pip install "ecobr-core[mcp]"     # inclui helpers para mcp>=2.3.0,<3
 
 - **Zero-PII pack-first:** Ao compor um pack de domínio com a política base, prefira `PACK.merge(BASE_ZERO_PII_POLICY).extend(key_error_hint=PACK.key_error_hint)` para que detectores específicos (CAR, NIRF/CIB, CNS, CID, ENEM) executem antes de regras genéricas (`14 dígitos`, `RG`).
 - **Paridade JS de citações (`provisional`):** `LegalCitation` e `StatutoryDeadline` expõem `provisional: bool = False`. Adotantes com testes `deepStrictEqual` contra JS legado podem emitir `provisional: false` no JS ou omitir o campo quando `False` via `@model_serializer(mode="wrap")`.
-
+- **Contratos `money.to_cents` / `money.from_cents`:** levantam `TypeError` (e não `ValueError`, como em implementações legadas) quando recebem `bool` ou `float`, preservando aritmética decimal exata.
+- **Nomes e mensagens canônicos:**
+  - Salário mínimo nacional em `ecobr_core.normativa`: `SalarioMinimoParams.valor`.
+  - Limite negativo de leitura/descompressão/download em `ecobr_core.snapshots`: levanta `ValueError("max_bytes deve ser não negativo.")`.
+  - Versão normativa inexistente em `ecobr_core.params.select_params_by_version_or_date`: levanta `ValueError` com prefixo `"Versão normativa inválida"`.
+- **URLs em `citations.validate_https_url`:** paridade com `snapshots.assert_safe_https_url` — exige `https://`, rejeita credenciais, caracteres de controle, barras invertidas, portas diferentes de `443` e endereços IP literais (IPv4/IPv6).

@@ -606,3 +606,31 @@ def test_negative_max_bytes_url_newline_dot_segments_and_http_error_close(
     assert status == 200
     assert body == b"recovered"
     assert closed_flag == [True]
+
+
+def test_read_prefix_nofollow_and_release_tag_helper(tmp_path: Path) -> None:
+    import os
+
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"abcdef")
+    assert read_prefix_nofollow(sample, 0) == b""
+    assert read_prefix_nofollow(sample, 3) == b"abc"
+
+    with pytest.raises(ValueError, match="não negativo"):
+        read_prefix_nofollow(sample, -1)
+
+    sub_dir = tmp_path / "subdir"
+    sub_dir.mkdir()
+    with pytest.raises(ValueError, match="arquivo regular"):
+        read_prefix_nofollow(sub_dir, 8)
+
+    if hasattr(os, "mkfifo"):
+        fifo = tmp_path / "pipe.fifo"
+        os.mkfifo(fifo)
+        with pytest.raises(ValueError, match="arquivo regular"):
+            read_prefix_nofollow(fifo, 8)
+
+    assert snapshots._is_valid_release_tag("data-2026-12") is True
+    assert snapshots._is_valid_release_tag("v0.1.2") is True
+    for bad_tag in ("", ".", "..", "data-v1..bad", "a/b", "tag com espaco"):
+        assert snapshots._is_valid_release_tag(bad_tag) is False, bad_tag

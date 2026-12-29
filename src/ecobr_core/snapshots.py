@@ -107,9 +107,11 @@ def read_regular_file_nofollow(path: Path, max_bytes: int) -> bytes:
 
 def read_prefix_nofollow(path: Path, max_bytes: int) -> bytes:
     """Lê apenas os primeiros ``max_bytes`` de um arquivo regular sem seguir symlinks."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes deve ser não negativo.")
     if path.is_symlink():
         raise ValueError(f"Symlink recusado por segurança: '{path}'.")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(str(path), flags)
     except OSError as exc:
@@ -156,6 +158,7 @@ def atomic_write_bytes(target: Path, payload: bytes) -> None:
     if target.is_symlink():
         raise ValueError(f"Symlink recusado para escrita atômica: '{target}'.")
     target.parent.mkdir(parents=True, exist_ok=True)
+    # tempfile.mkstemp cria o arquivo temporário com modo restritivo 0o600 por segurança.
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
     tmp_path = Path(tmp_name)
     closed = False
@@ -412,6 +415,8 @@ def extract_zip_safe(
                             raise ValueError(
                                 f"Extração zip excedeu limite total ({max_total_bytes} bytes)."
                             )
+                        # Fail-safe: compress_size == 0 vira 1, rejeitando membros > 1024 bytes
+                        # que ultrapassem max_ratio.
                         comp_size = max(member.compress_size, 1)
                         if member_written > 1024 and (member_written / comp_size) > max_ratio:
                             raise ValueError(
@@ -782,13 +787,17 @@ def download_https_to_file(
         raise
 
 
+def _is_valid_release_tag(tag: str) -> bool:
+    return bool(_TAG_RE.fullmatch(tag)) and ".." not in tag and tag != "."
+
+
 def _validate_repo_and_tag(repo: str, tag: str | None = None) -> None:
     if not _REPO_RE.fullmatch(repo) or ".." in repo:
         raise ValueError(f"Repositório GitHub inválido: {repo!r}.")
     owner, name = repo.split("/", 1)
     if owner in (".", "..") or name in (".", ".."):
         raise ValueError(f"Repositório GitHub inválido: {repo!r}.")
-    if tag is not None and (not _TAG_RE.fullmatch(tag) or ".." in tag or tag == "."):
+    if tag is not None and not _is_valid_release_tag(tag):
         raise ValueError(f"Tag de release inválida: {tag!r}.")
 
 
@@ -873,12 +882,7 @@ def discover_github_release_assets(
     )
     atom_text = raw_atom.decode("utf-8")
     for match_tag in re.findall(r"/releases/tag/([^\"'<>\s/]+)", atom_text):
-        if (
-            match_tag.startswith(tag_prefix)
-            and _TAG_RE.fullmatch(match_tag)
-            and ".." not in match_tag
-            and match_tag != "."
-        ):
+        if match_tag.startswith(tag_prefix) and _is_valid_release_tag(match_tag):
             return match_tag, build_github_release_asset_urls(repo, match_tag, expected)
 
     raise LookupError(f"Nenhuma release de dados ({tag_prefix}*) encontrada em '{repo}'.")

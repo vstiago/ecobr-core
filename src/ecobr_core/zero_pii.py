@@ -103,6 +103,7 @@ _FORMATTED_PHONE_RE = re.compile(r"(?<!\d)(?:\+55\s*)?\(?\d{2}\)?\s*9?\d{4}-\d{4
 _UUID_PIX_RE = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b"
 )
+# Limite RFC 5321 ({1,64} no local-part) garante complexidade linear O(n) contra ReDoS.
 _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}"
 )
@@ -891,7 +892,14 @@ DIREITOS_PII_PACK = ZeroPIIPolicy(
 
 
 def normalize_key(key: object) -> str:
-    """Normaliza chave removendo acentos, separando camelCase e convertendo para snake_case."""
+    """Normaliza chave removendo acentos, separando camelCase e convertendo para snake_case.
+
+    Limitações intencionais:
+    - ``NFKD`` + ``ascii/ignore`` remove diacríticos latinos, mas descarta homóglifos não latinos
+      (ex.: cirílico/grego), que devem ser tratados na borda quando aplicável.
+    - Não há split cego entre letra e dígito (``CNPJ123Empresa`` -> ``'cnpj123_empresa'``) para
+      preservar identificadores canônicos como ``cid10`` e ``cid11``.
+    """
     raw = unicodedata.normalize("NFKD", str(key)).encode("ascii", "ignore").decode("ascii")
     acronym_split = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", raw)
     camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", acronym_split)
@@ -972,14 +980,15 @@ def _scan_value(
         return
     if isinstance(value, Mapping):
         for raw_key, item in value.items():
-            key_reason = detect_pii_in_string(str(raw_key), policy=policy)
+            key_str = str(raw_key)
+            key_reason = detect_pii_in_string(key_str, policy=policy)
             if key_reason is not None:
                 raise ValueError(
                     "Chave de mapeamento rejeitada pela política Zero-PII "
                     f"('<chave-omitida>'): {key_reason}"
                 )
-            normalized_key = normalize_key(raw_key)
-            safe_label = _safe_key_label(raw_key, policy, pii_checked_clean=True)
+            normalized_key = normalize_key(key_str)
+            safe_label = _safe_key_label(key_str, policy, pii_checked_clean=True)
             item_path = f"{path}.{safe_label}"
             if normalized_key in policy.allowed_boolean_keys:
                 if not isinstance(item, bool):

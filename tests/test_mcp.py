@@ -194,3 +194,91 @@ def test_mcp_custom_sanitizer_callback_and_pii_isolation() -> None:
     tool_pii = to_safe_tool_error(RuntimeError(f"leak {raw_cpf}"), sanitizer=_domain_sanitizer)
     assert raw_cpf not in str(tool_pii)
     assert len(seen) == 1
+
+
+def test_scrub_host_paths_preserves_urls_and_scrubs_edge_paths() -> None:
+    # URLs HTTP(S) preservadas intactas (sem falso positivo)
+    assert (
+        scrub_host_paths("Consulte https://example.com/a/b e http://example.com/x/y")
+        == "Consulte https://example.com/a/b e http://example.com/x/y"
+    )
+    assert scrub_host_paths('Veja ("https://example.com/tmp/page")') == (
+        'Veja ("https://example.com/tmp/page")'
+    )
+    # URL preservada junto com path real
+    mixed = scrub_host_paths("Ver https://example.com/a/b após falha em /etc/passwd")
+    assert "https://example.com/a/b" in mixed
+    assert "/etc/passwd" not in mixed
+    assert "<caminho-omitido>" in mixed
+
+    # UNC paths (unquoted e quoted com espaços)
+    for unc in (
+        "Erro em \\\\server\\share\\sub\\dados.db",
+        "Erro em \\\\server\\share",
+        'Erro em "\\\\server\\share\\My Folder\\dados.db"',
+        "Erro em '\\\\server\\share\\My Folder\\dados.db'",
+    ):
+        scrubbed = scrub_host_paths(unc)
+        assert "\\\\server" not in scrubbed, unc
+        assert "<caminho-omitido>" in scrubbed, unc
+
+    # Windows paths (unquoted e quoted com espaços)
+    for win in (
+        "Erro em C:\\Users\\alice\\x.db",
+        'Erro em "C:\\Users\\Alice Smith\\dados.db"',
+        "Erro em 'D:\\Program Files\\App\\db.sqlite'",
+    ):
+        scrubbed = scrub_host_paths(win)
+        assert "Users" not in scrubbed and "Program Files" not in scrubbed, win
+        assert "<caminho-omitido>" in scrubbed, win
+
+    # Multi-segment Unix paths com espaços entre aspas
+    for unix_quoted in (
+        'Erro em "/home/alice/Meus Documentos/dados.db"',
+        "Erro em '/Users/alice/My Files/a.sqlite'",
+    ):
+        scrubbed = scrub_host_paths(unix_quoted)
+        assert "alice" not in scrubbed, unix_quoted
+        assert "<caminho-omitido>" in scrubbed, unix_quoted
+
+    # Single-segment system paths (com/sem barra final e prefixo local:)
+    for root_path in ("/tmp", "/tmp/", "/etc", "/var", "/home", "/root", "/opt", "/usr", "/Users"):
+        scrubbed = scrub_host_paths(f"Falha em {root_path}")
+        assert scrubbed == "Falha em <caminho-omitido>", root_path
+    assert scrub_host_paths("Falha em local:/tmp") == "Falha em <caminho-omitido>"
+    assert scrub_host_paths("Referência foo/tmp mantida") == "Referência foo/tmp mantida"
+
+
+def test_sanitize_error_text_post_sanitizer_pii_and_single_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ecobr_core.mcp as mcp_mod
+
+    raw_cpf = "123.456.789-01"
+
+    def _injecting_sanitizer(_msg: str) -> str:
+        return f"vazamento pós-callback {raw_cpf}"
+
+    out = sanitize_error_text("mensagem limpa inicial", sanitizer=_injecting_sanitizer)
+    assert raw_cpf not in out
+    assert "Entrada rejeitada pela política Zero-PII" in out
+
+    # Sem sanitizer: varredura Zero-PII ocorre apenas uma vez
+    from ecobr_core.zero_pii import ZeroPIIPolicy
+    from ecobr_core.zero_pii import detect_pii_in_string as orig_detect
+
+    calls = 0
+
+    def _counting_detect(value: str, policy: ZeroPIIPolicy = BASE_ZERO_PII_POLICY) -> str | None:
+        nonlocal calls
+        calls += 1
+        return orig_detect(value, policy=policy)
+
+    monkeypatch.setattr(mcp_mod, "detect_pii_in_string", _counting_detect)
+
+    assert sanitize_error_text("erro simples em /tmp/a.db") == "erro simples em <caminho-omitido>"
+    assert calls == 1
+
+    calls = 0
+    assert sanitize_error_text("erro simples", sanitizer=lambda m: f"{m} ok") == "erro simples ok"
+    assert calls == 2
